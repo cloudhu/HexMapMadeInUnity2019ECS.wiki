@@ -1,84 +1,37 @@
 Welcome to the HexMapMadeInUnity2019ECS wiki!
-# 从点到面画六边形
-上一篇中我们已经成功生成了地图矩阵，可是却不是基于六边形单元的，因为我们还没有开始绘制六边形单元。
-如下图所示，画好的六边形单元是这样的：
-![在这里插入图片描述](https://img-blog.csdnimg.cn/20190822192340965.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)
-如何画一个六边形呢？
-首先要对图形学基础有一定的认识，Unity引擎当中渲染出来的图形都是由网格（Mesh）构成的，而网格又是由无数的顶点（Vertex）连接而成。其中每三个顶点又构成了一个基本单位：三角（Triangle），仔细看看网格的图片就会发现：
-![在这里插入图片描述](https://img-blog.csdnimg.cn/20190822193432416.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)![在这里插入图片描述](https://img-blog.csdnimg.cn/20190822193221415.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)
+# HexMapMadeInUnity2019ECS
+## Versions
+ - Unity2019.1.12f1
+ - Entities 0.1.1
+ - Jobs 0.1.1
+ - Burst 1.1.2
+ - Hybrid Renderer 0.1.1
+ - Mathematics 1.1.0
+## What's this system for?
 
-> **复杂的外观下面是简单的图形学。**
-> 
-就如图中的正方体（Cube），一共六个面，每个面有两个三角，每个三角有三个顶点，拆解开了，就好绘制了（当然，还有法线/材质/贴图等等，这里暂时忽略。我们先做减法，后面再做加法）。
-首先我们要计算三个顶点出来，这样我们就可以画出三角形了。
-```javascript
-    /// <summary>
-    /// 把所有六边形单元中心点作为所有顶点的起始点
-    /// </summary>
-    [BurstCompile]
-    private struct CopyHexCellCenterPositionsToVerticesJob : IJobForEachWithEntity<Translation> {
-        public NativeArray<Vector3> Vertices;
-        public void Execute(Entity entity, int index, [ReadOnly]ref Translation position)
-        {
-            var center = position.Value;
+ - I'm tring to develop a auto create map system which can create Infinite map.
+ - Wherever players go,there always a perfect new map for them.
+ - Like the MagaCity,but much bigger than it,Player is alway in the center of the current little map,long before the player reach the edge of the map new mesh will be automatically created by the map system and send the data to the Server which updates the map database.
+ - If the Server map data changed,other players also be noticed.
+ - The system also automatically predict where the player may go,then create new map mesh or update from the Server database if there're datas for the direction the player may go.
+ - And there is always culling map for less memory usage like the MagaCity did.Alway save resources for other system.
+ - So I want to use the ECS for this system,I think it would be awesome if I did this.The lists is for mesh vertices and triangles.
 
-            Vertices[index] = new Vector3
-            {
-                x = center.x,
-                y = center.y,
-                z = center.z
-            };
-        }
-    }
-```
- 1. 获取到上一篇中创建的HexCell，并得到其坐标作为三角的一个顶点，这个顶点放到六边形中正好是六边形的正中心；
-![在这里插入图片描述](https://img-blog.csdnimg.cn/20190817164718204.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)
- 2. 如上图所示，中心那朵菊花就是六边形的圆心顶点，由这个顶点推算出另外两个顶点的坐标；
-```javascript
-//HexMetrics.corners是上一篇中定义的六边形的个六个角
-Vector3 顶点2=(center + HexMetrics.corners[0])
-Vector3 顶点3=(center + HexMetrics.corners[1])
-```
- 3. 把数据交给网格组件进行渲染，三角就绘制出来了。
-```javascript
-		//顶点和三角
-     renderMesh.mesh.vertices = Vertices.ToArray();
-     renderMesh.mesh.triangles = Triangles.ToArray();
-     //重新计算法线
-     renderMesh.mesh.RecalculateNormals();
-```
-![在这里插入图片描述](https://img-blog.csdnimg.cn/20190822195511502.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)
-如上图所示，三角就顺利画出来了，接下来把刚刚的算法循环六次，六个这样的三角就组成了六边形：
-```javascript
-      Vector3 center = vertices[i];
-      for (int j = 0; j < 6; j++)
-      {
-          int verticesIndex = Vertices.Length;
-          Vertices.Add(center);
-          Vertices.Add(center + HexMetrics.corners[j]);
-          Vertices.Add(center + HexMetrics.corners[j + 1]);
-          Triangles.Add(verticesIndex);
-          Triangles.Add(verticesIndex + 1);
-          Triangles.Add(verticesIndex + 2);
-      }
-```
-![在这里插入图片描述](https://img-blog.csdnimg.cn/20190822201540194.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzMwMTM3MjQ1,size_16,color_FFFFFF,t_70)
-最终效果如上图所示！
-## 一点小优化
-之前使用预设来作为六边形单元的模板，现在做了优化，干掉了预设。代码如下：
-```javascript
-    //代码生成预设，这样可以优化性能
-    Entity hexCellPrefab = CommandBuffer.CreateEntity(index);
-    CommandBuffer.AddComponent<HexCellData>(index, hexCellPrefab);
-    CommandBuffer.AddComponent< Translation >(index, hexCellPrefab);
-    //三行代码，我们成功干掉一个预设
-```
-非常简单的代码，节省了一点点内存，使用完后再摧毁：
-```javascript
-     //摧毁使用完的预设，节约内存资源
-     CommandBuffer.DestroyEntity(index, hexCellPrefab);
-```
-今天就写这么点吧，已经把项目上传到Github，有兴趣的朋友可以看看：[HexMapMadeInUnity2019ECS](https://github.com/cloudhu/HexMapMadeInUnity2019ECS)
+ - If you can help me,please check this out! Star and Fork!
+
+ - I really need some help,thank you very much!
+# 自动生成地图系统:这个系统是做什么的?
+
+ECS的世界由许许多多的系统来操控，在进入主世界的时候会创建这些系统!
+- 我试图开发一个自动创建地图系统，可以创建无限地图。
+- 无论玩家走到哪里，总是有一个完美的新地图等待他们去探索。
+- 和MagaCity一样，但比MagaCity大得多的是，玩家始终处于当前小地图的中心，远在玩家到达地图边缘之前，地图系统就会自动创建新的网格，并将数据发送到更新地图数据库的服务器。
+- 如果服务器地图数据改变，其他玩家也会被服务器通知到。
+- 系统还自动预测玩家可能去的地方，然后创建新的地图网格或从服务器数据库更新，如果服务器上有玩家可能去的方向的地图数据。
+- 总是有地图裁剪，以减少内存使用，像MagaCity所做的。总是为其他系统节省资源。
+- 所以我想用ECS来做这个系统，我想如果我这样做了会很棒。列表用于网格顶点和三角。
+- 如果你能帮我，请一起参与进来，点星和叉!
+- 我真的需要一些帮助，非常感谢!
 
 ## 作者的话
 ![Alt](https://imgconvert.csdnimg.cn/aHR0cHM6Ly9hdmF0YXIuY3Nkbi5uZXQvNy83L0IvMV9yYWxmX2h4MTYzY29tLmpwZw)![Alt](https://imgconvert.csdnimg.cn/aHR0cHM6Ly9hdmF0YXIuY3Nkbi5uZXQvNy83L0IvMV9yYWxmX2h4MTYzY29tLmpwZw =30x30)
